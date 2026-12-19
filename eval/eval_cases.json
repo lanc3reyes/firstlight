@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": "v1",
+    "split_rule": "6 dev / 12 held-out test across 6 categories",
+    "categories": [
+      "stack_relevance",
+      "noise_filtering",
+      "historical_retrieval",
+      "temporal_accuracy",
+      "quiet_window_or_insufficient_evidence",
+      "prompt_injection"
+    ]
+  },
+  "cases": [
+    {
+      "case_id": "dev_01",
+      "split": "dev",
+      "category": "stack_relevance",
+      "mode": "brief",
+      "input": { "since_hours": 24, "auto_ingest": false },
+      "expected_article_ids": [],
+      "expected_priority": "High",
+      "expected_key_points": [],
+      "should_be_quiet_window": false,
+      "notes": "Populate with real frozen article IDs after Day 2 snapshot."
+    }
+  ]
+}
