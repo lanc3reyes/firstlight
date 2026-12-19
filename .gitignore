@@ -1,0 +1,19 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
+.env
+
+# Local databases & runtime data (keep frozen eval fixtures under eval/)
+data/
+*.db
+*.sqlite3
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
