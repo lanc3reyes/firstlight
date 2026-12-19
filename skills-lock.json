@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "langchain-build-agent": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "478cafe1002876cce96db7151995b923131177501e3cfcb38f1f11754521eee1",
+      "skillPath": "skills/langchain-build-agent/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
