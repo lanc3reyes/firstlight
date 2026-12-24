@@ -29,6 +29,20 @@ class Article(BaseModel):
     full_text: str = ""
 
 
+class ArticleChunk(BaseModel):
+    """A 500-character overlapping chunk of an article ready for vector indexing."""
+
+    chunk_id: str
+    article_id: str
+    chunk_index: int
+    text: str
+    title: str
+    source: str
+    source_type: SourceType
+    url: str
+    published_timestamp: int
+
+
 class IngestSummary(BaseModel):
     """Summary counts and errors returned by an ingestion run."""
 

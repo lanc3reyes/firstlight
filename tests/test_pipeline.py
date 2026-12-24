@@ -8,8 +8,11 @@ from ingestion.pipeline import (
     export_frozen_snapshot,
     load_frozen_snapshot,
     run_ingestion,
+    sync_sqlite_to_vector_store,
 )
 from storage.db import get_all_articles, get_app_state
+from storage.vector_store import VectorStore
+from tests.test_vector_store import HashEmbeddingFunction
 
 
 def _rfc2822_utc(ts: int) -> str:
@@ -200,3 +203,64 @@ def test_export_and_load_frozen_snapshot_roundtrip(tmp_path: Path):
     added, skipped = load_frozen_snapshot(snapshot_path, db2)
     assert (added, skipped) == (1, 0)
     assert get_all_articles(db2) == get_all_articles(db1)
+
+
+def test_run_ingestion_and_snapshot_populate_vector_store_without_duplicates(tmp_path: Path):
+    now_ts = 1766500000
+    recent_ts = now_ts - 3600
+    db_path = tmp_path / "test.db"
+    store = VectorStore(
+        persist_directory=tmp_path / "chroma",
+        embedding_function=HashEmbeddingFunction(),
+    )
+
+    feeds = [
+        FeedSource(
+            name="OpenAI News",
+            slug="openai_news",
+            url="https://example.com/openai.xml",
+            source_type="ai_blog",
+        )
+    ]
+
+    first = run_ingestion(
+        feeds=feeds,
+        db_path=db_path,
+        vector_store=store,
+        fetcher=lambda _url, _timeout: _sample_rss_xml(recent_ts),
+        now_timestamp=now_ts,
+    )
+    assert first.added_count == 1
+    assert store.count() == 1
+
+    second = run_ingestion(
+        feeds=feeds,
+        db_path=db_path,
+        vector_store=store,
+        fetcher=lambda _url, _timeout: _sample_rss_xml(recent_ts),
+        now_timestamp=now_ts + 60,
+    )
+    assert second.added_count == 0
+    assert second.skipped_count == 1
+    assert store.count() == 1
+
+    # Syncing from SQLite into a fresh VectorStore populates it cleanly
+    fresh_store = VectorStore(
+        persist_directory=tmp_path / "chroma_fresh",
+        embedding_function=HashEmbeddingFunction(),
+    )
+    upserted = sync_sqlite_to_vector_store(db_path=db_path, vector_store=fresh_store)
+    assert upserted == 1
+    assert fresh_store.count() == 1
+
+    # Loading a frozen snapshot with a VectorStore also indexes it
+    snapshot_path = tmp_path / "snapshot.json"
+    export_frozen_snapshot(db_path=db_path, output_path=snapshot_path, captured_at=now_ts)
+    snap_db = tmp_path / "snap.db"
+    snap_store = VectorStore(
+        persist_directory=tmp_path / "chroma_snap",
+        embedding_function=HashEmbeddingFunction(),
+    )
+    added, skipped = load_frozen_snapshot(snapshot_path, snap_db, vector_store=snap_store)
+    assert (added, skipped) == (1, 0)
+    assert snap_store.count() == 1

@@ -163,6 +163,27 @@ def insert_article(
         return _insert_article_row(conn, article, created_ts)
 
 
+def insert_articles_returning_added(
+    articles: Iterable[Article],
+    db_path: Path | str = DEFAULT_DB_PATH,
+    *,
+    created_at: int | None = None,
+) -> tuple[list[Article], int]:
+    """Insert multiple articles in one transaction; return (added_articles, skipped_count)."""
+    created_ts = int(time.time()) if created_at is None else created_at
+    added_articles: list[Article] = []
+    skipped_count = 0
+
+    with _db_session(db_path) as conn:
+        for article in articles:
+            if _insert_article_row(conn, article, created_ts):
+                added_articles.append(article)
+            else:
+                skipped_count += 1
+
+    return added_articles, skipped_count
+
+
 def insert_articles(
     articles: Iterable[Article],
     db_path: Path | str = DEFAULT_DB_PATH,
@@ -170,18 +191,12 @@ def insert_articles(
     created_at: int | None = None,
 ) -> tuple[int, int]:
     """Insert multiple articles in one transaction; return (added_count, skipped_count)."""
-    created_ts = int(time.time()) if created_at is None else created_at
-    added_count = 0
-    skipped_count = 0
-
-    with _db_session(db_path) as conn:
-        for article in articles:
-            if _insert_article_row(conn, article, created_ts):
-                added_count += 1
-            else:
-                skipped_count += 1
-
-    return added_count, skipped_count
+    added_articles, skipped_count = insert_articles_returning_added(
+        articles,
+        db_path=db_path,
+        created_at=created_at,
+    )
+    return len(added_articles), skipped_count
 
 
 def get_article_by_id(

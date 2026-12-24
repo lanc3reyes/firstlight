@@ -10,6 +10,7 @@ from storage.db import (
     init_db,
     insert_article,
     insert_articles,
+    insert_articles_returning_added,
     prune_old_articles,
     set_app_state,
 )
@@ -98,6 +99,30 @@ def test_insert_articles_reports_added_and_skipped_counts(tmp_path: Path):
 
     assert insert_articles([a1, a2], db_path) == (2, 0)
     assert insert_articles([a2, a3], db_path) == (1, 1)
+
+
+def test_insert_articles_returning_added_returns_only_new_articles(tmp_path: Path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+
+    a1 = _make_article(
+        article_id="openai_news_001",
+        url="https://openai.com/index/1",
+        content_hash="hash_1",
+    )
+    a2 = _make_article(
+        article_id="openai_news_002",
+        url="https://openai.com/index/2",
+        content_hash="hash_2",
+    )
+
+    added_first, skipped_first = insert_articles_returning_added([a1], db_path)
+    assert [a.article_id for a in added_first] == ["openai_news_001"]
+    assert skipped_first == 0
+
+    added_second, skipped_second = insert_articles_returning_added([a1, a2], db_path)
+    assert [a.article_id for a in added_second] == ["openai_news_002"]
+    assert skipped_second == 1
 
 
 def test_article_queries_filter_order_and_handle_missing(tmp_path: Path):

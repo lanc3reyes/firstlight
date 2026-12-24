@@ -19,9 +19,10 @@ from storage.db import (
     DEFAULT_DB_PATH,
     get_all_articles,
     init_db,
-    insert_articles,
+    insert_articles_returning_added,
     set_app_state,
 )
+from storage.vector_store import DEFAULT_CHROMA_PATH, VectorStore
 
 DEFAULT_TIMEOUT_SECONDS = 15.0
 DEFAULT_USER_AGENT = "Firstlight/0.1"
@@ -46,6 +47,7 @@ def run_ingestion(
     feeds: Sequence[FeedSource] = CORE_FEEDS,
     db_path: Path | str = DEFAULT_DB_PATH,
     *,
+    vector_store: VectorStore | None = None,
     fetcher: FeedFetcher = fetch_feed_xml,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     now_timestamp: int | None = None,
@@ -72,13 +74,15 @@ def run_ingestion(
                 lookback_days=lookback_days,
                 max_items=max_items,
             )
-            added_count, skipped_count = insert_articles(
+            added_articles, skipped_count = insert_articles_returning_added(
                 articles,
                 db_path=db_path,
                 created_at=now_ts,
             )
+            if vector_store is not None and added_articles:
+                vector_store.upsert_articles(added_articles)
 
-            summary.added_count += added_count
+            summary.added_count += len(added_articles)
             summary.skipped_count += skipped_count
             summary.filtered_count += filtered_count
             succeeded_feeds += 1
@@ -123,17 +127,35 @@ def export_frozen_snapshot(
 def load_frozen_snapshot(
     snapshot_path: Path | str,
     db_path: Path | str,
+    *,
+    vector_store: VectorStore | None = None,
 ) -> tuple[int, int]:
-    """Load a frozen JSON snapshot into a target SQLite database."""
+    """Load a frozen JSON snapshot into SQLite and optionally index into ChromaDB."""
     init_db(db_path)
     payload = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
     articles = [Article(**item) for item in payload.get("articles", [])]
-    return insert_articles(articles, db_path=db_path)
+    added_articles, skipped_count = insert_articles_returning_added(
+        articles,
+        db_path=db_path,
+    )
+    if vector_store is not None and articles:
+        vector_store.upsert_articles(articles)
+    return len(added_articles), skipped_count
+
+
+def sync_sqlite_to_vector_store(
+    db_path: Path | str = DEFAULT_DB_PATH,
+    vector_store: VectorStore | None = None,
+) -> int:
+    """Chunk and upsert all SQLite articles into ChromaDB; return chunk count."""
+    store = vector_store if vector_store is not None else VectorStore()
+    articles = get_all_articles(db_path)
+    return store.upsert_articles(articles)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     """CLI entrypoint for running ingestion and optionally freezing a snapshot."""
-    parser = argparse.ArgumentParser(description="Run Firstlight Day 2 feed ingestion.")
+    parser = argparse.ArgumentParser(description="Run Firstlight feed ingestion.")
     parser.add_argument(
         "--freeze",
         action="store_true",
@@ -146,6 +168,17 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Path to SQLite database file.",
     )
     parser.add_argument(
+        "--chroma-path",
+        type=Path,
+        default=DEFAULT_CHROMA_PATH,
+        help="Path to ChromaDB persistence directory.",
+    )
+    parser.add_argument(
+        "--skip-embed",
+        action="store_true",
+        help="Skip ChromaDB chunking and embedding during ingestion.",
+    )
+    parser.add_argument(
         "--snapshot-path",
         type=Path,
         default=DEFAULT_SNAPSHOT_PATH,
@@ -153,7 +186,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    summary = run_ingestion(db_path=args.db_path)
+    store = None if args.skip_embed else VectorStore(persist_directory=args.chroma_path)
+    summary = run_ingestion(db_path=args.db_path, vector_store=store)
     print(summary.model_dump_json(indent=2))
 
     if args.freeze:
