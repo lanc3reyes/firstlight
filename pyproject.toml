@@ -1,7 +1,7 @@
 [project]
 name = "firstlight"
 version = "0.1.0"
-description = "Add your description here"
+description = "Personal AI engineering briefing assistant with a deterministic /brief workflow and LangChain v1 /ask agent."
 readme = "README.md"
 authors = [
     { name = "Lance Reyes", email = "lr.lancereyes@gmail.com" }
@@ -23,9 +23,6 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "uvicorn>=0.58.0",
 ]
-
-[project.scripts]
-firstlight = "firstlight:main"
 
 [build-system]
 requires = ["uv_build>=0.12.18,<0.13.0"]
