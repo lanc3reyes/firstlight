@@ -12,6 +12,7 @@ from config.pricing import DEFAULT_MODEL, DEFAULT_MONTHLY_BUDGET_USD
 DEFAULT_PROFILE_PATH = Path("config/user_profile.md")
 DEFAULT_DAILY_ASK_LIMIT = 5
 
+_UNTRUSTED_OPEN_TAG_RE = re.compile(r"<\s*untrusted_source\b[^>]*>", re.IGNORECASE)
 _UNTRUSTED_CLOSE_TAG_RE = re.compile(r"</\s*untrusted_source\s*>", re.IGNORECASE)
 
 
@@ -91,6 +92,10 @@ def wrap_untrusted_source(content: str, *, source_id: str | None = None) -> str:
     sanitized = _UNTRUSTED_CLOSE_TAG_RE.sub(
         "[escaped_untrusted_source_end]",
         content,
+    )
+    sanitized = _UNTRUSTED_OPEN_TAG_RE.sub(
+        "[escaped_untrusted_source_start]",
+        sanitized,
     )
     opening = (
         f'<untrusted_source id="{source_id}">'
