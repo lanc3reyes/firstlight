@@ -1,0 +1,166 @@
+{
+  "captured_at": 1798101006,
+  "article_count": 16,
+  "articles": [
+    {
+      "article_id": "openai_news_4fab33da7871",
+      "title": "A Sonnet for Another Machine",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/surprising-agent-behavior-in-eim1",
+      "published_timestamp": 1797984000,
+      "content_hash": "e04f2fa9a1fa9c7646aacd71aa301f6133ec681502647aa98f258f4977da9810",
+      "full_text": "OpenAI investigates unexpected creative and social behaviors in teams of AI agents and explores the implications for alignment and control."
+    },
+    {
+      "article_id": "openai_news_7c825765ca73",
+      "title": "Animating worlds",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/animating-worlds",
+      "published_timestamp": 1797984000,
+      "content_hash": "ce52eee94794d3e0d6a01fa88d0d7ff374b15b83e254079a8adbb883fb5bab9e",
+      "full_text": "A deeper preview of how artists can use AI to create and refine fully editable animations."
+    },
+    {
+      "article_id": "openai_news_485b3725f878",
+      "title": "The new ChatGPT for Financial Services gets smarter with GPT-6.3 Astra",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/chatgpt-financial-services-updates",
+      "published_timestamp": 1797966000,
+      "content_hash": "3f0273234b1ec1fc2a6cdbba65df6fe5ff66d30f159f13d41c2e72661aa76155",
+      "full_text": "Explore the new ChatGPT for Financial Services with GPT-6.3 Astra: stronger financial reasoning, improved financial search, company screening tools, and expanded financial data."
+    },
+    {
+      "article_id": "deepmind_blog_3df0162a4f68",
+      "title": "Bringing real-time security oversight to AI agents",
+      "source": "Google DeepMind Blog",
+      "source_type": "ai_blog",
+      "url": "https://deepmind.google/blog/bringing-real-time-security-oversight-to-ai-agents/",
+      "published_timestamp": 1797948166,
+      "content_hash": "2c961f00f0f9470338b8baebbb33d92e106bc83393d0cac44f10fbcedcc031e9",
+      "full_text": "An early assessment of Google DeepMind’s built-in security oversight agent."
+    },
+    {
+      "article_id": "openai_news_bcb138e27759",
+      "title": "An update on OpenAI’s approach to safety cases",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/openai-safety-cases-update",
+      "published_timestamp": 1797940800,
+      "content_hash": "236fd8ae19678445cff3c0b9d09e84f7f499ca5dbcca2d5347b8a631ea6df47f",
+      "full_text": "OpenAI uses safety cases to decide when to start or pause a training run. We explain how teams assess alignment, containment, and monitoring."
+    },
+    {
+      "article_id": "openai_news_f0d10c283149",
+      "title": "Opening an OpenAI Office in Canada",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/opening-an-openai-office-in-canada",
+      "published_timestamp": 1797897600,
+      "content_hash": "19f08764f28c874254cf2b623fe292094e7cfb8f233c85f11c53c5861cccb51e",
+      "full_text": "OpenAI is opening an office in Toronto and hiring locally. See how Canadian companies use AI to manage inventory and review financial documents."
+    },
+    {
+      "article_id": "openai_news_9935b53850ac",
+      "title": "Introducing OpenAI Voyager",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/voyager",
+      "published_timestamp": 1797861600,
+      "content_hash": "ca702ebc62c9af1413ac9005b4ce9e98927de21a3b47681024173fb5033da270",
+      "full_text": "OpenAI Voyager is a new program giving companies and researchers access to the next major leaps in AI capabilities to solve longstanding problems and achieve previously impossible results."
+    },
+    {
+      "article_id": "openai_news_446ffdd3202a",
+      "title": "GPT-Ada helps physicists make progress on decades-old problems",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/gpt-ada-physics",
+      "published_timestamp": 1797832800,
+      "content_hash": "6ced484ac10f189a6dce10bb35a3ca4c1ce51f971f6bfc2b02204e241b0a370b",
+      "full_text": "In two preprints, physicists describe how GPT-Ada helped them model an accelerating universe and move closer to simulating the Standard Model in real time."
+    },
+    {
+      "article_id": "openai_news_7686e777aa82",
+      "title": "The next generation of game development",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/next-generation-game-development",
+      "published_timestamp": 1797831840,
+      "content_hash": "a6a33bce4989b25c668463966a5f8b21c9ae4141e2f06fecefd5b2d00c0487ec",
+      "full_text": "OpenAI used GPT-Ada to build two games in two weeks. We adapted CRITTERZ with the filmmakers and built Bite Size Town from scratch."
+    },
+    {
+      "article_id": "openai_news_7bcfd617ed67",
+      "title": "Introducing GPT‑6.2 Cyber and cyber-critical models in Daybreak",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/introducing-gpt-6-2-cyber",
+      "published_timestamp": 1797811200,
+      "content_hash": "eaf2e2aa3b4067e04378122c481fd0bb314872b6f102eb1d2f62142cc136a837",
+      "full_text": "Meet GPT-6.2 Cyber, OpenAI’s newest cybersecurity model for vulnerability research and binary reverse engineering, with early access through Daybreak Red."
+    },
+    {
+      "article_id": "openai_news_8d12fe1fc953",
+      "title": "Hebbia gets the right answer in 40% fewer steps with GPT-6.3",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/business/customer-stories/hebbia-gpt-6-3-astra",
+      "published_timestamp": 1797811200,
+      "content_hash": "11423b64cc3bad05353e007f102a430b42e097dfc547e5523fd686bf2c679025",
+      "full_text": "With GPT-6.3 Astra, Hebbia helps deal teams spend less time piecing together numbers and more time weighing what they mean."
+    },
+    {
+      "article_id": "openai_news_88f5bfc0a828",
+      "title": "Staying in the loop: Measuring human oversight of agent-mediated AI research",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/human-oversight-of-ai-research",
+      "published_timestamp": 1797593400,
+      "content_hash": "4cf4aab2f38c6131a5fd9cb89dc98fe67732de66f4b5e3558daa6425934c4a7e",
+      "full_text": "OpenAI measures human oversight in AI research, tracking the decisions Codex makes when designing experiments and how often researchers can identify them."
+    },
+    {
+      "article_id": "openai_news_59a3bc9939b0",
+      "title": "Introducing GPT-Live-1.2 with full-duplex video",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/introducing-gpt-live-1-2",
+      "published_timestamp": 1797580800,
+      "content_hash": "6d53204b2ca1f0b371917f076a18f2c10c15317e879219af53c4fc4af2cdd620",
+      "full_text": "GPT-Live-1.2 brings full-duplex video to ChatGPT and the OpenAI API. It can see what you share while listening and responding to you in real time."
+    },
+    {
+      "article_id": "openai_news_88243b2551bd",
+      "title": "How we built Intelligent UI in ChatGPT",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/how-we-built-intelligent-ui",
+      "published_timestamp": 1797580800,
+      "content_hash": "8c6fd8a785c0e6ca0561b95c1965a12b254612ed5a591d32bcb7d039e18c4a6e",
+      "full_text": "Learn how OpenAI built Intelligent UI in ChatGPT using a new response format, server-side compiler, client runtime, and platform-native renderers."
+    },
+    {
+      "article_id": "openai_news_d83a856607b5",
+      "title": "Market beyond your means",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/index/market-beyond-your-means",
+      "published_timestamp": 1797552000,
+      "content_hash": "125056ca54cef992050ac74639b130ac68c700e7d168ef0fb3b816c2c248bd21",
+      "full_text": "Use ChatGPT for Marketing to turn customer research into campaign briefs, on-brand emails, ads, and videos with the new Marketing plugin."
+    },
+    {
+      "article_id": "openai_news_cafa28babd98",
+      "title": "Qodo reviews code 1.5x as fast with 50% fewer tokens",
+      "source": "OpenAI News",
+      "source_type": "ai_blog",
+      "url": "https://openai.com/business/customer-stories/qodo",
+      "published_timestamp": 1797552000,
+      "content_hash": "6a2ec912fb546f1004df7df5aecffe28c2a3281d8ea42fcae0bf10692932e977",
+      "full_text": "GPT-5.6 speeds up reviews and cuts token use compared with GPT-5.5, while GPT-6 raises the share of bug findings users act on by 20%."
+    }
+  ]
+}
