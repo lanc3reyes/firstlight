@@ -20,12 +20,14 @@ from storage.db import (
     get_all_articles,
     init_db,
     insert_articles_returning_added,
+    prune_old_articles,
     set_app_state,
 )
 from storage.vector_store import DEFAULT_CHROMA_PATH, VectorStore
 
 DEFAULT_TIMEOUT_SECONDS = 15.0
 DEFAULT_USER_AGENT = "Firstlight/0.1"
+DEFAULT_RETENTION_DAYS = 90
 DEFAULT_SNAPSHOT_PATH = Path("eval/frozen_data/articles_snapshot.json")
 
 FeedFetcher = Callable[[str, float], str]
@@ -43,6 +45,30 @@ def fetch_feed_xml(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
     return response.text
 
 
+def prune_expired_data(
+    db_path: Path | str = DEFAULT_DB_PATH,
+    *,
+    vector_store: VectorStore | None = None,
+    retention_days: int = DEFAULT_RETENTION_DAYS,
+    now_timestamp: int | None = None,
+) -> tuple[int, int]:
+    """Prune expired articles (>retention_days) from SQLite and ChromaDB."""
+    deleted_articles = prune_old_articles(
+        retention_days=retention_days,
+        db_path=db_path,
+        now_timestamp=now_timestamp,
+    )
+    deleted_chunks = (
+        vector_store.prune_old_chunks(
+            retention_days=retention_days,
+            now_timestamp=now_timestamp,
+        )
+        if vector_store is not None
+        else 0
+    )
+    return deleted_articles, deleted_chunks
+
+
 def run_ingestion(
     feeds: Sequence[FeedSource] = CORE_FEEDS,
     db_path: Path | str = DEFAULT_DB_PATH,
@@ -53,6 +79,7 @@ def run_ingestion(
     now_timestamp: int | None = None,
     lookback_days: int = LOOKBACK_DAYS,
     max_items: int = MAX_ITEMS_PER_FEED,
+    retention_days: int | None = DEFAULT_RETENTION_DAYS,
 ) -> IngestSummary:
     """Fetch, clean, filter, and store articles from all configured feeds."""
     init_db(db_path)
@@ -95,6 +122,14 @@ def run_ingestion(
             str(now_ts),
             db_path=db_path,
             updated_at=now_ts,
+        )
+
+    if retention_days is not None:
+        prune_expired_data(
+            db_path=db_path,
+            vector_store=vector_store,
+            retention_days=retention_days,
+            now_timestamp=now_ts,
         )
 
     return summary
