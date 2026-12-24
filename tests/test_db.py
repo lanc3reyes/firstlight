@@ -1,17 +1,26 @@
-import sqlite3
 from pathlib import Path
+import sqlite3
+
+import pytest
 
 from ingestion.models import Article
 from storage.db import (
+    confirm_briefing,
     get_all_articles,
     get_app_state,
     get_article_by_id,
+    get_articles_in_window,
     get_articles_since,
+    get_briefing_by_id,
+    get_latest_briefing,
+    get_monthly_spend_summary,
     init_db,
     insert_article,
     insert_articles,
     insert_articles_returning_added,
     prune_old_articles,
+    record_spend,
+    save_briefing,
     set_app_state,
 )
 
@@ -198,3 +207,132 @@ def test_prune_old_articles_removes_only_expired_rows(tmp_path: Path):
     deleted = prune_old_articles(retention_days=90, db_path=db_path, now_timestamp=now_ts)
     assert deleted == 1
     assert [a.article_id for a in get_all_articles(db_path)] == ["kept_1"]
+
+
+def test_get_articles_in_window_uses_inclusive_bounds(tmp_path: Path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+
+    a1 = _make_article(
+        article_id="art_1",
+        url="https://openai.com/index/1",
+        published_timestamp=1000,
+        content_hash="h1",
+    )
+    a2 = _make_article(
+        article_id="art_2",
+        url="https://openai.com/index/2",
+        published_timestamp=2000,
+        content_hash="h2",
+    )
+    a3 = _make_article(
+        article_id="art_3",
+        url="https://openai.com/index/3",
+        published_timestamp=3000,
+        content_hash="h3",
+    )
+    insert_articles([a1, a2, a3], db_path)
+
+    in_win = get_articles_in_window(1000, 2000, db_path=db_path)
+    assert [a.article_id for a in in_win] == ["art_2", "art_1"]
+
+
+def test_briefing_persistence_and_confirmation_cursor_rules(tmp_path: Path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+
+    save_briefing(
+        briefing_id="brief_1",
+        window_start=1000,
+        window_end=2000,
+        is_manual_override=False,
+        payload_json='{"briefing_id": "brief_1"}',
+        db_path=db_path,
+        created_at=2000,
+    )
+    assert get_app_state("last_confirmed_briefing_at", db_path) is None
+
+    loaded = get_briefing_by_id("brief_1", db_path)
+    assert loaded is not None
+    assert loaded["confirmed_at"] is None
+
+    confirm_res = confirm_briefing("brief_1", db_path, confirmed_at=2010)
+    assert confirm_res["cursor_advanced"] is True
+    assert confirm_res["last_confirmed_briefing_at"] == 2000
+    assert get_app_state("last_confirmed_briefing_at", db_path) == "2000"
+
+    # Manual override must NOT advance last_confirmed_briefing_at
+    save_briefing(
+        briefing_id="brief_manual",
+        window_start=500,
+        window_end=2500,
+        is_manual_override=True,
+        payload_json='{"briefing_id": "brief_manual"}',
+        db_path=db_path,
+        created_at=2500,
+    )
+    manual_res = confirm_briefing("brief_manual", db_path, confirmed_at=2510)
+    assert manual_res["cursor_advanced"] is False
+    assert manual_res["last_confirmed_briefing_at"] == 2000
+    assert get_app_state("last_confirmed_briefing_at", db_path) == "2000"
+
+    latest = get_latest_briefing(db_path)
+    assert latest is not None
+    assert latest["briefing_id"] == "brief_manual"
+
+    with pytest.raises(KeyError):
+        confirm_briefing("missing_briefing", db_path)
+
+
+def test_record_spend_and_monthly_summary_separate_categories(tmp_path: Path):
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+
+    # 2026-12-24 00:00:00 UTC -> 1798070400; previous month 2026-11-15 -> 1794700800
+    nov_ts = 1794700800
+    dec_ts = 1798070400
+
+    record_spend(
+        category="normal",
+        model="gemini-3.1-flash-lite",
+        input_tokens=999,
+        output_tokens=999,
+        estimated_cost_usd=0.50,
+        db_path=db_path,
+        created_at=nov_ts,
+    )
+    record_spend(
+        category="normal",
+        model="gemini-3.1-flash-lite",
+        input_tokens=1000,
+        output_tokens=500,
+        estimated_cost_usd=0.01,
+        db_path=db_path,
+        created_at=dec_ts,
+    )
+    record_spend(
+        category="eval",
+        model="gemini-3.1-flash-lite",
+        input_tokens=2000,
+        output_tokens=1000,
+        estimated_cost_usd=0.02,
+        db_path=db_path,
+        created_at=dec_ts + 60,
+    )
+
+    summary = get_monthly_spend_summary(db_path, now_timestamp=dec_ts + 120)
+    assert summary["month"] == "2026-12"
+    assert summary["normal"]["estimated_cost_usd"] == 0.01
+    assert summary["eval"]["estimated_cost_usd"] == 0.02
+    assert summary["combined_cost_usd"] == 0.03
+    assert summary["remaining_budget_usd"] == 1.97
+
+    with pytest.raises(ValueError):
+        record_spend(
+            category="invalid",
+            model="gemini-3.1-flash-lite",
+            input_tokens=1,
+            output_tokens=1,
+            estimated_cost_usd=0.0,
+            db_path=db_path,
+        )
