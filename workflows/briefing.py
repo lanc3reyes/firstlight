@@ -11,14 +11,13 @@ import uuid
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from config.guardrails import DEFAULT_MAX_RETRIES, enforce_monthly_budget
 from config.llm import build_chat_model, extract_token_usage
 from config.pricing import (
     DEFAULT_MODEL,
     DEFAULT_MONTHLY_BUDGET_USD,
     MODEL_PRICING_PER_1M_USD,
-    BudgetExceededError,
     estimate_cost_usd,
-    estimate_worst_case_cost_usd,
 )
 from config.settings import (
     DEFAULT_PROFILE_PATH,
@@ -266,16 +265,6 @@ def _safe_estimate_cost(input_tokens: int, output_tokens: int, model_name: str) 
     return estimate_cost_usd(input_tokens, output_tokens, model=pricing_model)
 
 
-def _safe_worst_case_cost(model_name: str) -> float:
-    pricing_model = model_name if model_name in MODEL_PRICING_PER_1M_USD else DEFAULT_MODEL
-    return estimate_worst_case_cost_usd(
-        BRIEF_MAX_INPUT_TOKENS,
-        BRIEF_MAX_OUTPUT_TOKENS,
-        max_steps=1,
-        model=pricing_model,
-    )
-
-
 def step4_rank_and_assign_priority(
     candidates: Sequence[Article],
     profile_text: str,
@@ -291,17 +280,16 @@ def step4_rank_and_assign_priority(
     if not candidates:
         return [], TokenUsage(model=model_name)
 
-    summary = get_monthly_spend_summary(
-        db_path,
-        now_timestamp=now_ts,
+    enforce_monthly_budget(
+        db_path=db_path,
+        model_name=model_name,
+        max_input_tokens=BRIEF_MAX_INPUT_TOKENS,
+        max_output_tokens=BRIEF_MAX_OUTPUT_TOKENS,
+        max_steps=1,
+        max_retries=DEFAULT_MAX_RETRIES,
         monthly_budget_usd=monthly_budget_usd,
+        now_timestamp=now_ts,
     )
-    worst_case = _safe_worst_case_cost(model_name)
-    if summary["combined_cost_usd"] + worst_case > monthly_budget_usd:
-        raise BudgetExceededError(
-            f"Monthly budget ceiling (${monthly_budget_usd:.2f}) would be exceeded: "
-            f"current=${summary['combined_cost_usd']:.4f}, worst_case=${worst_case:.4f}"
-        )
 
     messages = build_ranking_messages(candidates, profile_text)
     structured_llm = llm.with_structured_output(BriefingRankingOutput, include_raw=True)

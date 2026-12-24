@@ -230,9 +230,18 @@ def test_run_ask_agent_blocks_when_monthly_budget_exceeded_and_rejects_blank_que
         model="gemini-3.1-flash-lite",
         input_tokens=1000,
         output_tokens=1000,
-        estimated_cost_usd=1.999,
+        estimated_cost_usd=1.10,
         db_path=db_path,
         created_at=now_ts - 60,
+    )
+    record_spend(
+        category="eval",
+        model="gemini-3.1-flash-lite",
+        input_tokens=1000,
+        output_tokens=1000,
+        estimated_cost_usd=0.85,
+        db_path=db_path,
+        created_at=now_ts - 30,
     )
 
     fake_model = FakeToolChatModel(

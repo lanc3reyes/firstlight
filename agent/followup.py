@@ -14,14 +14,12 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from agent.models import AskResponse, Citation
 from agent.tools import build_local_tools
+from config.guardrails import DEFAULT_MAX_RETRIES, enforce_monthly_budget
 from config.llm import build_chat_model, extract_token_usage
 from config.pricing import (
     DEFAULT_MODEL,
-    DEFAULT_MONTHLY_BUDGET_USD,
     MODEL_PRICING_PER_1M_USD,
-    BudgetExceededError,
     estimate_cost_usd,
-    estimate_worst_case_cost_usd,
 )
 from config.settings import DEFAULT_PROFILE_PATH, load_settings, load_user_profile
 from ingestion.pipeline import load_frozen_snapshot
@@ -29,7 +27,6 @@ from storage.db import (
     DEFAULT_DB_PATH,
     get_article_by_id,
     get_latest_briefing,
-    get_monthly_spend_summary,
     init_db,
     record_spend,
 )
@@ -218,16 +215,6 @@ def _safe_estimate_cost(input_tokens: int, output_tokens: int, model_name: str) 
     return estimate_cost_usd(input_tokens, output_tokens, model=pricing_model)
 
 
-def _safe_worst_case_cost(model_name: str, max_steps: int) -> float:
-    pricing_model = model_name if model_name in MODEL_PRICING_PER_1M_USD else DEFAULT_MODEL
-    return estimate_worst_case_cost_usd(
-        ASK_MAX_INPUT_TOKENS,
-        ASK_MAX_OUTPUT_TOKENS,
-        max_steps=max_steps,
-        model=pricing_model,
-    )
-
-
 def run_ask_agent(
     question: str,
     *,
@@ -259,17 +246,16 @@ def run_ask_agent(
     )
     now_ts = int(time.time()) if now_timestamp is None else now_timestamp
 
-    summary = get_monthly_spend_summary(
-        db_path,
-        now_timestamp=now_ts,
+    enforce_monthly_budget(
+        db_path=db_path,
+        model_name=resolved_model,
+        max_input_tokens=ASK_MAX_INPUT_TOKENS,
+        max_output_tokens=ASK_MAX_OUTPUT_TOKENS,
+        max_steps=max_steps,
+        max_retries=DEFAULT_MAX_RETRIES,
         monthly_budget_usd=resolved_budget,
+        now_timestamp=now_ts,
     )
-    worst_case = _safe_worst_case_cost(resolved_model, max_steps)
-    if summary["combined_cost_usd"] + worst_case > resolved_budget:
-        raise BudgetExceededError(
-            f"Monthly budget ceiling (${resolved_budget:.2f}) would be exceeded: "
-            f"current=${summary['combined_cost_usd']:.4f}, worst_case=${worst_case:.4f}"
-        )
 
     profile_text = load_user_profile(profile_path)
     briefing_context, briefing_ids = build_latest_briefing_context(db_path)
