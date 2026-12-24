@@ -1,7 +1,10 @@
 """ChromaDB vector store with local MiniLM embeddings and Unix timestamp filtering."""
 
+import argparse
 from collections.abc import Sequence
+from datetime import datetime, timezone
 import functools
+import json
 from pathlib import Path
 import time
 from typing import Any
@@ -245,3 +248,74 @@ class VectorStore:
             return 0
         self.collection.delete(ids=expired_ids)
         return len(expired_ids)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Terminal semantic search CLI for testing ChromaDB retrieval."""
+    from storage.db import get_all_articles
+
+    parser = argparse.ArgumentParser(description="Search Firstlight ChromaDB vector store.")
+    parser.add_argument("positional_query", nargs="?", help="Semantic search query.")
+    parser.add_argument("--query", dest="flag_query", help="Semantic search query.")
+    parser.add_argument("--top-k", type=int, default=5, help="Maximum hits to return.")
+    parser.add_argument(
+        "--since-days",
+        type=int,
+        default=None,
+        help="Optional recency filter in days.",
+    )
+    parser.add_argument(
+        "--chroma-path",
+        type=Path,
+        default=DEFAULT_CHROMA_PATH,
+        help="Path to ChromaDB persistence directory.",
+    )
+    parser.add_argument(
+        "--sync-snapshot",
+        type=Path,
+        default=None,
+        help="Optional frozen snapshot JSON to index before querying.",
+    )
+    parser.add_argument(
+        "--sync-db",
+        type=Path,
+        default=None,
+        help="Optional SQLite DB path to index before querying.",
+    )
+    args = parser.parse_args(argv)
+
+    query = args.flag_query or args.positional_query
+    if not query:
+        parser.error("Provide a search query via positional argument or --query.")
+
+    store = VectorStore(persist_directory=args.chroma_path)
+
+    if args.sync_snapshot is not None:
+        payload = json.loads(args.sync_snapshot.read_text(encoding="utf-8"))
+        articles = [Article(**item) for item in payload.get("articles", [])]
+        indexed = store.upsert_articles(articles)
+        print(f"Indexed {indexed} chunks from {args.sync_snapshot}")
+
+    if args.sync_db is not None:
+        articles = get_all_articles(args.sync_db)
+        indexed = store.upsert_articles(articles)
+        print(f"Indexed {indexed} chunks from {args.sync_db}")
+
+    hits = store.search(query, top_k=args.top_k, since_days=args.since_days)
+    print(f"Query: {query!r} | Store chunks: {store.count()} | Hits: {len(hits)}")
+    for idx, hit in enumerate(hits, start=1):
+        published_iso = datetime.fromtimestamp(
+            hit.published_timestamp, tz=timezone.utc
+        ).strftime("%Y-%m-%d %H:%M UTC")
+        preview = hit.chunk_text[:180].replace("\n", " ")
+        print(
+            f"{idx}. [{hit.source}] {hit.title} "
+            f"(article_id={hit.article_id}, ts={hit.published_timestamp} / {published_iso}, "
+            f"distance={hit.distance:.4f})\n"
+            f"   URL: {hit.url}\n"
+            f"   Chunk: {preview}"
+        )
+
+
+if __name__ == "__main__":
+    main()
