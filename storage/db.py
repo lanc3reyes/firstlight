@@ -2,10 +2,13 @@
 
 from collections.abc import Iterable, Iterator
 import contextlib
+from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 import time
+from typing import Any
 
+from config.pricing import DEFAULT_MONTHLY_BUDGET_USD
 from ingestion.models import Article
 
 DEFAULT_DB_PATH = Path("data/firstlight.db")
@@ -290,3 +293,257 @@ def prune_old_articles(
             (cutoff,),
         )
         return cursor.rowcount
+
+
+def get_articles_in_window(
+    window_start: int,
+    window_end: int,
+    *,
+    limit: int = 200,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[Article]:
+    """Fetch articles published within [window_start, window_end], newest-first."""
+    with _db_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM articles
+            WHERE published_timestamp >= ? AND published_timestamp <= ?
+            ORDER BY published_timestamp DESC
+            LIMIT ?
+            """,
+            (int(window_start), int(window_end), int(limit)),
+        ).fetchall()
+    return [_row_to_article(row) for row in rows]
+
+
+def _row_to_briefing_dict(row: sqlite3.Row) -> dict[str, Any]:
+    """Convert a briefings SQLite row into a plain dictionary."""
+    return {
+        "briefing_id": row["briefing_id"],
+        "window_start": int(row["window_start"]),
+        "window_end": int(row["window_end"]),
+        "is_manual_override": bool(row["is_manual_override"]),
+        "confirmed_at": int(row["confirmed_at"]) if row["confirmed_at"] is not None else None,
+        "payload_json": row["payload_json"],
+        "created_at": int(row["created_at"]),
+    }
+
+
+def save_briefing(
+    *,
+    briefing_id: str,
+    window_start: int,
+    window_end: int,
+    is_manual_override: bool,
+    payload_json: str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    created_at: int | None = None,
+) -> None:
+    """Persist a generated briefing with confirmed_at=NULL (does not advance cursor)."""
+    created_ts = int(time.time()) if created_at is None else created_at
+    with _db_session(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO briefings (
+                briefing_id,
+                window_start,
+                window_end,
+                is_manual_override,
+                confirmed_at,
+                payload_json,
+                created_at
+            ) VALUES (?, ?, ?, ?, NULL, ?, ?)
+            """,
+            (
+                briefing_id,
+                int(window_start),
+                int(window_end),
+                1 if is_manual_override else 0,
+                payload_json,
+                created_ts,
+            ),
+        )
+
+
+def get_briefing_by_id(
+    briefing_id: str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """Fetch a stored briefing record by briefing_id, or None if missing."""
+    with _db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM briefings WHERE briefing_id = ?",
+            (briefing_id,),
+        ).fetchone()
+    return _row_to_briefing_dict(row) if row is not None else None
+
+
+def get_latest_briefing(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, Any] | None:
+    """Fetch the most recently created briefing record, or None if empty."""
+    with _db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM briefings ORDER BY created_at DESC, rowid DESC LIMIT 1"
+        ).fetchone()
+    return _row_to_briefing_dict(row) if row is not None else None
+
+
+def confirm_briefing(
+    briefing_id: str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    *,
+    confirmed_at: int | None = None,
+) -> dict[str, Any]:
+    """Mark a briefing confirmed and advance last_confirmed_briefing_at unless manual."""
+    confirmed_ts = int(time.time()) if confirmed_at is None else confirmed_at
+    with _db_session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM briefings WHERE briefing_id = ?",
+            (briefing_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"Briefing not found: {briefing_id}")
+
+        effective_confirmed_at = (
+            int(row["confirmed_at"]) if row["confirmed_at"] is not None else confirmed_ts
+        )
+        if row["confirmed_at"] is None:
+            conn.execute(
+                "UPDATE briefings SET confirmed_at = ? WHERE briefing_id = ?",
+                (effective_confirmed_at, briefing_id),
+            )
+
+        is_manual = bool(row["is_manual_override"])
+        window_end = int(row["window_end"])
+        cursor_row = conn.execute(
+            "SELECT value FROM app_state WHERE key = ?",
+            ("last_confirmed_briefing_at",),
+        ).fetchone()
+        existing_cursor = int(cursor_row["value"]) if cursor_row is not None else None
+
+        if not is_manual:
+            new_cursor = (
+                window_end
+                if existing_cursor is None
+                else max(existing_cursor, window_end)
+            )
+            conn.execute(
+                """
+                INSERT INTO app_state (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = excluded.updated_at
+                """,
+                ("last_confirmed_briefing_at", str(new_cursor), effective_confirmed_at),
+            )
+            cursor_advanced = True
+            current_cursor: int | None = new_cursor
+        else:
+            cursor_advanced = False
+            current_cursor = existing_cursor
+
+    return {
+        "briefing_id": briefing_id,
+        "confirmed_at": effective_confirmed_at,
+        "is_manual_override": is_manual,
+        "cursor_advanced": cursor_advanced,
+        "last_confirmed_briefing_at": current_cursor,
+    }
+
+
+def record_spend(
+    *,
+    category: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    estimated_cost_usd: float,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    created_at: int | None = None,
+) -> int:
+    """Record an LLM call's token usage and estimated USD cost in spend_logs."""
+    if category not in {"normal", "eval"}:
+        raise ValueError(f"Unsupported spend category: {category}")
+
+    created_ts = int(time.time()) if created_at is None else created_at
+    with _db_session(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO spend_logs (
+                category,
+                model,
+                input_tokens,
+                output_tokens,
+                estimated_cost_usd,
+                created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                category,
+                model,
+                int(input_tokens),
+                int(output_tokens),
+                float(estimated_cost_usd),
+                created_ts,
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def get_monthly_spend_summary(
+    db_path: Path | str = DEFAULT_DB_PATH,
+    *,
+    now_timestamp: int | None = None,
+    monthly_budget_usd: float = DEFAULT_MONTHLY_BUDGET_USD,
+) -> dict[str, Any]:
+    """Summarize UTC current-month spend split by normal vs eval against monthly budget."""
+    now_ts = int(time.time()) if now_timestamp is None else now_timestamp
+    now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+    month_start_ts = int(
+        datetime(now_dt.year, now_dt.month, 1, tzinfo=timezone.utc).timestamp()
+    )
+
+    totals: dict[str, dict[str, Any]] = {
+        "normal": {"input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0},
+        "eval": {"input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0},
+    }
+
+    with _db_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                category,
+                COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
+                COALESCE(SUM(output_tokens), 0) AS total_output_tokens,
+                COALESCE(SUM(estimated_cost_usd), 0.0) AS total_cost_usd
+            FROM spend_logs
+            WHERE created_at >= ?
+            GROUP BY category
+            """,
+            (month_start_ts,),
+        ).fetchall()
+
+    for row in rows:
+        cat = str(row["category"])
+        if cat in totals:
+            totals[cat] = {
+                "input_tokens": int(row["total_input_tokens"]),
+                "output_tokens": int(row["total_output_tokens"]),
+                "estimated_cost_usd": round(float(row["total_cost_usd"]), 6),
+            }
+
+    combined_cost = round(
+        totals["normal"]["estimated_cost_usd"] + totals["eval"]["estimated_cost_usd"],
+        6,
+    )
+    remaining = max(0.0, round(monthly_budget_usd - combined_cost, 6))
+
+    return {
+        "month": now_dt.strftime("%Y-%m"),
+        "month_start_timestamp": month_start_ts,
+        "normal": totals["normal"],
+        "eval": totals["eval"],
+        "combined_cost_usd": combined_cost,
+        "monthly_budget_usd": round(float(monthly_budget_usd), 6),
+        "remaining_budget_usd": remaining,
+    }
