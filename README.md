@@ -1,93 +1,126 @@
-# firstlight
+# Firstlight
 
+**Firstlight** is a personal AI engineering briefing assistant built around a fixed local profile (`config/user_profile.md`). It ingests curated AI lab and library release feeds, indexes chunks locally with `all-MiniLM-L6-v2` + ChromaDB, delivers a grounded 0–4 story `/brief` via a deterministic 7-step workflow, and answers follow-up `/ask` questions via a LangChain v1 (`create_agent`) tool-calling agent over local storage.
 
+---
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Hybrid Architecture
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/memyselfandi-group4010751/firstlight.git
-git branch -M main
-git push -uf origin main
+[1. Ingestion (Python)]     [2. Local Storage]           [3. Backend (FastAPI)]             [4. Client]
+2 AI RSS Feeds        --->  SQLite (articles, state,     /brief -> 7-Step Workflow    ---> Telegram Bot
+2 GitHub Release Feeds      usage ledger)                /ask   -> LangChain v1 Agent      (renders HTML,
+                            ChromaDB (500/75 chunks +    /ingest, /usage, /health           confirms delivery)
+                            local MiniLM embeddings)
 ```
 
-## Integrate with your tools
+- **Why hybrid?** `/brief` is a predictable 7-step pipeline (window → filter/dedup → retrieve candidates → rank/impact → group overlaps → select 0–4 → validate citations), while `/ask` uses `langchain.agents.create_agent` with 3 local-only tools (`get_latest_news`, `search_knowledge_base`, `read_full_article`) so the model can decide how to inspect stored evidence.
 
-* [Set up project integrations](https://gitlab.com/memyselfandi-group4010751/firstlight/-/settings/integrations)
+---
 
-## Collaborate with your team
+## Quickstart Setup
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+### 1. Install Dependencies (`uv`)
+Requires Python 3.11+ managed strictly with `uv`:
 
-## Test and Deploy
+```bash
+uv sync
+```
 
-Use the built-in continuous integration in GitLab.
+### 2. Configure `.env`
+Copy `.env.example` to `.env` and fill in your credentials:
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+```bash
+cp .env.example .env
+```
 
-***
+- **`GEMINI_API_KEY`**: Your Google Gemini API key (configured for `gemini-3.1-flash-lite` by default).
+- **Telegram Bot (2-minute setup, optional until running live):**
+  1. Message `@BotFather` on Telegram, run `/newbot`, and copy the bot token into `TELEGRAM_BOT_TOKEN`.
+  2. Message `@userinfobot` on Telegram and copy your numeric user ID into `TELEGRAM_ALLOWED_USER_ID`.
+  3. No webhooks, domain, or cloud server are needed—Firstlight V1 uses Telegram long-polling locally.
 
-# Editing this README
+---
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Running Firstlight
 
-## Suggestions for a good README
+### 1. Start the FastAPI JSON Backend
+```bash
+uv run uvicorn api.main:app --reload
+```
+Interactive Swagger docs are available at `http://127.0.0.1:8000/docs`.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+### 2. Start the Telegram Long-Polling Bot (in a second terminal)
+```bash
+uv run python -m bot.telegram_bot
+```
+Supported Telegram commands:
+- `/brief` or `/brief 48` — Run `/brief`, render HTML with PHT timestamps, split under 4,096 chars, and confirm delivery only after all chunks succeed.
+- Plain text — Ask a follow-up question via `/ask` (protected by daily limit and monthly budget checks).
+- `/usage` — View monthly token usage, split by `normal` vs `eval`, against the `$2.00` ceiling.
 
-## Name
-Choose a self-explaining name for your project.
+### 3. Terminal CLIs (No Telegram Required)
+```bash
+# Ingest the 4 core feeds into SQLite + ChromaDB
+uv run python -m ingestion.pipeline
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+# Semantic search in ChromaDB (with optional frozen snapshot load)
+uv run python -m storage.vector_store --query "AI agent security oversight" --top-k 3 --sync-snapshot eval/frozen_data/articles_snapshot.json
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+# Run /brief in terminal against the frozen snapshot
+uv run python -m workflows.briefing --no-auto-ingest --snapshot eval/frozen_data/articles_snapshot.json --since-hours 168
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+# Run /ask in terminal
+uv run python -m agent.followup "Which recent updates affect my RAG or agent work?" --snapshot eval/frozen_data/articles_snapshot.json
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+# Standalone raw tool-calling loop experiment (offline demo)
+uv run python -m experiments.manual_loop --demo
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+---
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+## Evaluation & Tests
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Unit & End-to-End Guardrail Tests
+```bash
+uv run pytest -v
+```
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+### Frozen-Dataset A/B/C Evaluation (`eval/`)
+All evaluations run against `eval/frozen_data/articles_snapshot.json` with `auto_ingest: false` across 18 labeled cases (`6 dev` / `12 test`):
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+```bash
+# Offline dry-run demo ($0.00 API spend)
+uv run python -m eval.runner --split dev --demo
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+# Live dev evaluation (for prompt/retrieval tuning)
+uv run python -m eval.runner --split dev --output-dir data/eval_runs/dev
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+# Held-out test evaluation (after locking prompts)
+uv run python -m eval.runner --split test --output-dir data/eval_runs/v1
+```
 
-## License
-For open source projects, say how it is licensed.
+---
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+## Deterministic Python Guardrails
+- **Pre-Call `$2.00` Monthly Budget Ceiling:** `config/guardrails.py` estimates worst-case token spend (including retries and max agent steps) across `normal + eval` categories before every LLM call.
+- **Prompt Injection Defense:** External feed titles, excerpts, chunks, and full texts are wrapped in `<untrusted_source>...</untrusted_source>` with embedded opening/closing tag breakouts neutralized.
+- **Bounded Agent Loop:** `/ask` is capped at 5 steps via `ModelCallLimitMiddleware(run_limit=5, exit_behavior="end")`, and `read_full_article` accepts only stored SQLite `article_id`s (never arbitrary URLs).
+- **Cursor & Delivery Safety:** `/brief/{briefing_id}/confirm` is called only after all Telegram chunks deliver, and manual `since_hours` overrides never advance `last_confirmed_briefing_at`.
+- **90-Day Retention:** Ingestion prunes expired articles (>90 days) from both SQLite and ChromaDB.
+
+---
+
+## Project Structure
+
+- `config/` — `user_profile.md`, `pricing.py`, `settings.py`, `llm.py`, `guardrails.py`
+- `ingestion/` — 4-feed RSS/Atom fetcher, HTML cleaner, noise filter, 500/75 chunker
+- `storage/` — SQLite (`db.py`) and ChromaDB `all-MiniLM-L6-v2` (`vector_store.py`)
+- `workflows/` — Deterministic 7-step `/brief` workflow
+- `agent/` — Local-only tools and LangChain v1 `create_agent` `/ask` runner
+- `api/` — Async FastAPI JSON backend (`/health`, `/ingest`, `/brief`, `/brief/{briefing_id}/confirm`, `/ask`, `/usage`)
+- `bot/` — Thin Telegram long-polling client, HTML formatter, and PHT/4096-char splitter
+- `eval/` — 18-case frozen dataset, Revisions A/B/C, decomposed `pandas` metrics, and [error_analysis.md](eval/error_analysis.md)
+- `docs/` — [spec.md](docs/spec.md) and [demo.md](docs/demo.md)
+- `experiments/` — [manual_loop.py](experiments/manual_loop.py)
+- `tests/` — `pytest` unit and end-to-end guardrail suites
