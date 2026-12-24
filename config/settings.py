@@ -25,11 +25,17 @@ class AppSettings(BaseModel):
     profile_path: Path = DEFAULT_PROFILE_PATH
     monthly_budget_usd: float = DEFAULT_MONTHLY_BUDGET_USD
     daily_ask_limit: int = DEFAULT_DAILY_ASK_LIMIT
+    telegram_bot_token: str = ""
+    telegram_allowed_user_id: int | None = None
+    api_base_url: str = "http://127.0.0.1:8000"
 
 
 def load_settings(env_file: Path | str | None = None) -> AppSettings:
     """Load runtime settings from .env (if present) and process environment."""
     load_dotenv(dotenv_path=env_file, override=False)
+    raw_user_id = os.getenv("TELEGRAM_ALLOWED_USER_ID", "").strip()
+    allowed_user_id = int(raw_user_id) if raw_user_id.lstrip("-").isdigit() and raw_user_id else None
+
     return AppSettings(
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         llm_model=os.getenv("LLM_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
@@ -41,6 +47,12 @@ def load_settings(env_file: Path | str | None = None) -> AppSettings:
         ),
         daily_ask_limit=int(
             os.getenv("DAILY_ASK_LIMIT", str(DEFAULT_DAILY_ASK_LIMIT))
+        ),
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+        telegram_allowed_user_id=allowed_user_id,
+        api_base_url=(
+            os.getenv("API_BASE_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+            or "http://127.0.0.1:8000"
         ),
     )
 
