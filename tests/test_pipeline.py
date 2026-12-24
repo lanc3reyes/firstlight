@@ -3,14 +3,14 @@ from pathlib import Path
 
 import httpx
 
-from ingestion.models import FeedSource
+from ingestion.models import Article, FeedSource
 from ingestion.pipeline import (
     export_frozen_snapshot,
     load_frozen_snapshot,
     run_ingestion,
     sync_sqlite_to_vector_store,
 )
-from storage.db import get_all_articles, get_app_state
+from storage.db import get_all_articles, get_app_state, init_db, insert_articles
 from storage.vector_store import VectorStore
 from tests.test_vector_store import HashEmbeddingFunction
 
@@ -264,3 +264,49 @@ def test_run_ingestion_and_snapshot_populate_vector_store_without_duplicates(tmp
     added, skipped = load_frozen_snapshot(snapshot_path, snap_db, vector_store=snap_store)
     assert (added, skipped) == (1, 0)
     assert snap_store.count() == 1
+
+
+def test_run_ingestion_prunes_90_day_expired_articles_and_chunks(tmp_path: Path):
+    now_ts = 1798000000
+    db_path = tmp_path / "test.db"
+    init_db(db_path)
+    store = VectorStore(
+        persist_directory=tmp_path / "chroma",
+        embedding_function=HashEmbeddingFunction(),
+    )
+
+    expired = Article(
+        article_id="expired_art",
+        title="Expired Article",
+        source="OpenAI News",
+        source_type="ai_blog",
+        url="https://openai.com/index/expired",
+        published_timestamp=now_ts - (95 * 86_400),
+        content_hash="hash_expired",
+        full_text="Old security update.",
+    )
+    insert_articles([expired], db_path)
+    store.upsert_articles([expired])
+    assert store.count() == 1
+
+    feeds = [
+        FeedSource(
+            name="OpenAI News",
+            slug="openai_news",
+            url="https://example.com/openai.xml",
+            source_type="ai_blog",
+        )
+    ]
+    summary = run_ingestion(
+        feeds=feeds,
+        db_path=db_path,
+        vector_store=store,
+        fetcher=lambda _url, _timeout: _sample_rss_xml(now_ts - 3600),
+        now_timestamp=now_ts,
+        retention_days=90,
+    )
+    assert summary.added_count == 1
+    remaining_ids = [a.article_id for a in get_all_articles(db_path)]
+    assert "expired_art" not in remaining_ids
+    assert len(remaining_ids) == 1
+    assert store.count() == 1
