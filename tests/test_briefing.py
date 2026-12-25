@@ -15,7 +15,7 @@ from storage.db import (
     record_spend,
     set_app_state,
 )
-from storage.vector_store import VectorStore
+from storage.vector_store import SearchHit, VectorStore
 from tests.test_vector_store import HashEmbeddingFunction
 from workflows.briefing import (
     run_briefing_workflow,
@@ -456,3 +456,75 @@ def test_step3_retrieve_candidates_prioritizes_chromadb_hits_when_over_15(tmp_pa
     )
     assert len(candidates) == 15
     assert any(c.article_id == "stack_hit" for c in candidates)
+
+
+def test_step3_retrieve_candidates_uses_per_topic_min_distance_without_dilution():
+    now_ts = 1798000000
+    articles = [
+        _make_article(
+            f"article_{idx}",
+            f"Article {idx}",
+            published_timestamp=now_ts - (idx * 60),
+            full_text=f"Body {idx}",
+        )
+        for idx in range(17)
+    ]
+
+    class FakePerTopicVectorStore:
+        def __init__(self) -> None:
+            self.queries_seen: list[str] = []
+
+        def count(self) -> int:
+            return len(articles)
+
+        def search(
+            self,
+            query: str,
+            *,
+            top_k: int = 30,
+            since_timestamp: int | None = None,
+            until_timestamp: int | None = None,
+        ) -> list[SearchHit]:
+            del top_k, since_timestamp, until_timestamp
+            self.queries_seen.append(query)
+            hits: list[SearchHit] = []
+            for idx, art in enumerate(articles):
+                # article_16 strongly matches only the dedicated priority query
+                if idx == 16 and "RAG retrieval" in query and "FastAPI" not in query:
+                    dist = 0.10
+                else:
+                    dist = 0.55 + (idx * 0.001)
+                hits.append(
+                    SearchHit(
+                        chunk_id=f"{art.article_id}_0",
+                        article_id=art.article_id,
+                        title=art.title,
+                        source=art.source,
+                        source_type=art.source_type,
+                        url=art.url,
+                        published_timestamp=art.published_timestamp,
+                        chunk_text=art.full_text,
+                        distance=dist,
+                    )
+                )
+            hits.sort(key=lambda h: h.distance)
+            return hits
+
+    fake_store = FakePerTopicVectorStore()
+    profile_sections = {
+        "Active Stack": ["Python 3.11", "FastAPI", "LangChain", "ChromaDB"],
+        "Current Activities": ["Implementing tool-calling agents"],
+        "Priorities": ["Practical improvements to RAG retrieval"],
+    }
+
+    candidates = step3_retrieve_candidates(
+        articles,
+        profile_sections,
+        vector_store=fake_store,  # type: ignore[arg-type]
+        window_start=now_ts - 10_000,
+        window_end=now_ts,
+        max_candidates=15,
+    )
+    assert len(fake_store.queries_seen) > 1
+    assert len(candidates) == 15
+    assert candidates[0].article_id == "article_16"
