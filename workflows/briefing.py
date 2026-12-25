@@ -160,14 +160,33 @@ def step2_filter_and_deduplicate(
     return filtered
 
 
+def _build_profile_queries(profile_sections: dict[str, list[str]]) -> list[str]:
+    """Build focused per-topic semantic queries from Active Stack, Current Activities, and Priorities."""
+    queries: list[str] = []
+    seen: set[str] = set()
+
+    def _add(query: str) -> None:
+        cleaned = query.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            queries.append(cleaned)
+
+    stack_items = [item.strip() for item in profile_sections.get("Active Stack", []) if item.strip()]
+    if stack_items:
+        _add(", ".join(stack_items))
+
+    for section in ("Current Activities", "Priorities"):
+        for item in profile_sections.get(section, []):
+            _add(item)
+
+    if not queries:
+        return ["Python FastAPI LangChain ChromaDB RAG agents evaluation"]
+    return queries
+
+
 def _build_profile_query(profile_sections: dict[str, list[str]]) -> str:
     """Construct a compact semantic query from Active Stack, Current Activities, and Priorities."""
-    parts: list[str] = []
-    for section in ("Active Stack", "Current Activities", "Priorities"):
-        items = profile_sections.get(section, [])
-        if items:
-            parts.append(", ".join(items))
-    return " | ".join(parts) or "Python FastAPI LangChain ChromaDB RAG agents evaluation"
+    return " | ".join(_build_profile_queries(profile_sections))
 
 
 def step3_retrieve_candidates(
@@ -179,35 +198,42 @@ def step3_retrieve_candidates(
     window_end: int,
     max_candidates: int = MAX_CANDIDATES,
 ) -> list[Article]:
-    """Step 3: Select up to 15 candidates using ChromaDB relevance + SQLite recency."""
+    """Step 3: Select up to 15 candidates using per-topic ChromaDB min-distance + SQLite recency."""
     if len(articles) <= max_candidates or vector_store is None or vector_store.count() == 0:
         return list(articles[:max_candidates])
 
     by_id = {article.article_id: article for article in articles}
-    query = _build_profile_query(profile_sections)
-    hits = vector_store.search(
-        query,
-        top_k=max_candidates * 2,
-        since_timestamp=window_start,
-        until_timestamp=window_end,
+    recency_rank = {article.article_id: idx for idx, article in enumerate(articles)}
+    best_distance: dict[str, float] = {}
+
+    for query in _build_profile_queries(profile_sections):
+        hits = vector_store.search(
+            query,
+            top_k=max_candidates * 2,
+            since_timestamp=window_start,
+            until_timestamp=window_end,
+        )
+        for hit in hits:
+            if hit.article_id not in by_id:
+                continue
+            dist = float(hit.distance)
+            prev = best_distance.get(hit.article_id)
+            if prev is None or dist < prev:
+                best_distance[hit.article_id] = dist
+
+    ranked_ids = sorted(
+        best_distance.keys(),
+        key=lambda aid: (best_distance[aid], recency_rank[aid]),
     )
-
-    selected: list[Article] = []
-    selected_ids: set[str] = set()
-
-    for hit in hits:
-        if hit.article_id in by_id and hit.article_id not in selected_ids:
-            selected.append(by_id[hit.article_id])
-            selected_ids.add(hit.article_id)
-            if len(selected) >= max_candidates:
-                return selected
+    selected: list[Article] = [by_id[aid] for aid in ranked_ids[:max_candidates]]
+    selected_ids = {article.article_id for article in selected}
 
     for article in articles:
+        if len(selected) >= max_candidates:
+            break
         if article.article_id not in selected_ids:
             selected.append(article)
             selected_ids.add(article.article_id)
-            if len(selected) >= max_candidates:
-                break
 
     return selected
 
